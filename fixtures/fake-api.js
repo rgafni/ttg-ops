@@ -5,8 +5,8 @@
   function create(FX, BC) {
     var clone = function (x) { return JSON.parse(JSON.stringify(x)); };
     var boot = clone(FX.bootstrap), clinical = clone(FX.clinical), batchesSrc = clone(FX.billingLines || []), audit = [], seq = 0;
-    var EDIT = ['Parent contact', 'Related services (Nina)', 'Roster notes (live issues)', 'Hour bank total', 'Hours used', 'Auth expiry', 'Sched hrs/wk', 'Delivered this wk',
-      'Sched vs delivered (month)', 'Last contact: parent', 'Last contact: BCBA', 'Last contact: provider(s)', 'Last contact: Nina', 'Assessment/report due', 'Progress report due',
+    var EDIT = ['Parent contact', 'Related services (Coordinator)', 'Roster notes (live issues)', 'Hour bank total', 'Hours used', 'Auth expiry', 'Sched hrs/wk', 'Delivered this wk',
+      'Sched vs delivered (month)', 'Last contact: parent', 'Last contact: BCBA', 'Last contact: provider(s)', 'Last contact: Coordinator', 'Assessment/report due', 'Progress report due',
       'Tx plan review', 'Sessions logged (mo)', 'Notes submitted', 'Invoice submitted', 'Billing gap', 'Health: Relationship', 'Health: Service', 'Health: Clinical', 'Health: Billing', 'Why'];
     function now() { return new Date().toISOString().slice(0, 19); }
     function id(p) { seq++; return p + '-demo' + seq; }
@@ -37,7 +37,7 @@
       addNote: function (d) { var c = kase(d.case_id); var t = String(d.text || '').trim(); if (!t) throw new Error('empty note'); c.notes.unshift({ ts: now(), author: 'Roni', type: d.type || 'note', text: t.slice(0, 4000) }); return { case: clone(c) }; },
       queueAction: function (d) {
         var q = boot.queue.filter(function (x) { return x.id === d.id; })[0]; if (!q) throw new Error('item not found');
-        var st = { approve: 'approved – Katya to send', dismiss: 'dismissed', edit: q.status || 'draft', reopen: 'draft' }[d.op]; if (!st) throw new Error('bad op');
+        var st = { approve: 'approved – assistant to send', dismiss: 'dismissed', edit: q.status || 'draft', reopen: 'draft' }[d.op]; if (!st) throw new Error('bad op');
         if (d.op === 'edit' || d.op === 'approve') ['subject', 'message'].forEach(function (k) { if (d[k] != null) q[k] = String(d[k]).slice(0, 4000); });
         q.status = st; q.updated = now(); return { queue: clone(boot.queue) };
       },

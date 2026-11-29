@@ -21,7 +21,7 @@ real records belong here.
 | `fixtures/fake-api.js` | In-memory API stand-in for fixture mode only |
 | `tests/` | `npm test` — model, billing rules, auth/route contract, XSS, privacy, no-send, service worker |
 
-Nothing in TTG Ops sends email or texts. Approving a draft marks it for Katya to send; billing sign-off records a decision
+Nothing in TTG Ops sends email or texts. Approving a draft marks it for the assistant to send; billing sign-off records a decision
 only (no invoices or payments).
 
 See `docs/DEPLOY_PREREQUISITES.md` before deploying.

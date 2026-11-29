@@ -1,4 +1,4 @@
-/* Calls card: the same Katya Calls system, shown inside Home and TTG Ops (one file; TTG Ops keeps a byte-identical copy in its own repo).
+/* Calls card: the same Calls system, shown inside Home and TTG Ops. TTG Ops keeps its own copy; since Nov 29 this copy names no staff (the assistant), so it differs from the hub copy in wording only.
    - Loaded only after the host app decides this viewer may see it (Home: the portal flag from its server; TTG Ops: live mode).
    - Talks only to the Calls API with the Calls key already on this phone (localStorage 'calls.k'). No key: "Open Calls once to connect".
    - The Calls server checks the key on every request and answers only Roni's key. Any other key: the card removes itself.
@@ -86,7 +86,7 @@
     if (S.gone) { slot.innerHTML = ''; slot.hidden = true; return; }
     var head = function (less) { return '<div class="cc-head"><span class="cc-chip"><span class="cc-dot"></span>Calls</span><span>' + (less ? '<button type="button" class="cc-less" data-cc="less">Show less</button>' : '') + '<a class="cc-manage" href="' + CALLS_URL + '">Manage in Calls &rsaquo;</a></span></div>'; };
     if (!key() || S.err === 'locked') {
-      slot.innerHTML = '<div class="cc-card">' + head() + '<p class="cc-p">Open Calls once to connect. Katya\u2019s calls show up here after that.</p><a class="cc-btn cc-btn-p" href="' + CALLS_URL + '">Open Calls</a></div>';
+      slot.innerHTML = '<div class="cc-card">' + head() + '<p class="cc-p">Open Calls once to connect. The assistant\u2019s calls show up here after that.</p><a class="cc-btn cc-btn-p" href="' + CALLS_URL + '">Open Calls</a></div>';
       return;
     }
     var ps = PRESETS[place] || [], anySet = !!S.list && ps.some(function (p) { return nextOf(place, p); });
@@ -164,7 +164,7 @@
   function callNowSheet(place) {
     var ps = PRESETS[place], cur = ps[0];
     var ask = function (p) { return p.ask ? '<input class="cc-in" id="ccAsk" maxlength="150" placeholder="' + esc(p.ask) + '">' : ''; };
-    return sheet('<h3 class="cc-h">Katya calls you now</h3><p class="cc-p">What is it about?</p>' + chips('kind', ps.map(function (p) { return [p.id, p.label]; }), cur.id) +
+    return sheet('<h3 class="cc-h">The assistant calls you now</h3><p class="cc-p">What is it about?</p>' + chips('kind', ps.map(function (p) { return [p.id, p.label]; }), cur.id) +
       '<div id="ccAskWrap">' + ask(cur) + '</div><p class="cc-err" id="ccErr" hidden></p><div class="cc-actions"><button type="button" class="cc-btn cc-btn-g" data-close>Cancel</button><button type="button" class="cc-btn cc-btn-p" data-go>Call me now</button></div>',
     function (e, bg, close) {
       var k = e.target.closest('[data-kind]');
@@ -173,7 +173,7 @@
       var a = bg.querySelector('#ccAsk'), btn = e.target.closest('[data-go]'), er = bg.querySelector('#ccErr');
       S.busy = true; btn.disabled = true;
       api('callNow', { type: cur.type, note: noteFor(cur, a && a.value) }).then(function (j) {
-        if (j && j.ok) { close(); toast('Katya is calling you now.'); }
+        if (j && j.ok) { close(); toast('The assistant is calling you now.'); }
         else { er.hidden = false; er.textContent = (j && j.error) || 'Could not place the call.'; btn.disabled = false; }
       }).catch(function () { er.hidden = false; er.textContent = 'No connection. Nothing was called.'; btn.disabled = false; }).then(function () { S.busy = false; });
     });
@@ -213,7 +213,7 @@
       if (!(j && j.ok)) return toast((j && j.error) || 'Could not turn it off.');
       S.list = j.scheduled || []; S.at = Date.now(); S.open[place] = false;
       var d = new Date(it.at), day = ymd(d) === ymd(new Date()) ? 'today' : 'tomorrow', tm = d.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-      toast('Turned off. Katya will not call.', function () {
+      toast('Turned off. The assistant will not call.', function () {
         api('callSchedule', { type: it.type, label: it.label, note: it.note || '', day: day, time: tm, src: it.src || srcOf(place, p) }).then(function (k) {
           if (k && k.ok) { S.list = k.scheduled || S.list; S.at = Date.now(); drawAll(); toast('Back on for ' + when(it.at) + '.'); }
           else toast((k && k.error) || 'Could not turn it back on.');

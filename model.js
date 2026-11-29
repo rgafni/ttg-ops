@@ -4,9 +4,9 @@
   'use strict';
   var BC = root.TTG_BILLING || (typeof require === 'function' ? require('./billing-core.js') : null);
   var normName = BC.normName, sameProvider = BC.sameProvider, normService = BC.normService;
-  var EDITABLE = ['Parent contact', 'Related services (Nina)', 'Roster notes (live issues)', 'Hour bank total', 'Hours used', 'Auth expiry',
+  var EDITABLE = ['Parent contact', 'Related services (Coordinator)', 'Roster notes (live issues)', 'Hour bank total', 'Hours used', 'Auth expiry',
     'Sched hrs/wk', 'Delivered this wk', 'Sched vs delivered (month)', 'Last contact: parent', 'Last contact: BCBA', 'Last contact: provider(s)',
-    'Last contact: Nina', 'Assessment/report due', 'Progress report due', 'Tx plan review', 'Sessions logged (mo)', 'Notes submitted',
+    'Last contact: Coordinator', 'Assessment/report due', 'Progress report due', 'Tx plan review', 'Sessions logged (mo)', 'Notes submitted',
     'Invoice submitted', 'Billing gap', 'Health: Relationship', 'Health: Service', 'Health: Clinical', 'Health: Billing', 'Why'];
   var GONE = /\b(left|inactive|closed|terminated|resigned|discharged|former|ended)\b/i;
 
@@ -22,6 +22,41 @@
   function hkey(s) { var h = 0x811c9dc5; s = String(s); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 0x01000193) >>> 0; } return ('0000000' + h.toString(16)).slice(-8); }
   function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
   function byStr(k) { return function (a, b) { a = str(a[k]).toLowerCase(); b = str(b[k]).toLowerCase(); return a < b ? -1 : a > b ? 1 : 0; }; }
+  /** A to Z by last name (Roni, Nov 29). "Last, First" uses the part before the comma; otherwise the last word, skipping suffixes
+      and discipline tags (Jr, III, OT, BCBA...). Accents are folded. The name itself is never changed, only the order. */
+  var TAIL = /^(jr|sr|ii|iii|iv|ot|pt|slp|speech|bcba|aba|setss|rbt|para|md|phd)\.?$/i;
+  function sortName(n) {
+    n = str(n).replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim();
+    try { n = n.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    if (!n) return '\uffff';
+    var i = n.indexOf(',');
+    if (i > 0) return (n.slice(0, i).trim() + ' ' + n.slice(i + 1).trim()).toLowerCase().trim();
+    var p = n.split(' ');
+    while (p.length > 1 && TAIL.test(p[p.length - 1])) p.pop();
+    var last = p.pop();
+    return (last + ' ' + p.join(' ')).toLowerCase().trim();
+  }
+  function byLast(k) { return function (a, b) { var x = sortName(a[k]), y = sortName(b[k]); return x < y ? -1 : x > y ? 1 : (str(a[k]).toLowerCase() < str(b[k]).toLowerCase() ? -1 : 1); }; }
+  /** Letter for the A to Z jump: first letter of the last name, or # for anything else. */
+  function nameLetter(n) { var c = sortName(n).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; }
+  /** Column names that carry a staff first name in the live sheet are shown with a neutral label. The real column name is kept
+      only as the value sent back for an edit, and it only ever arrives at run time from the API. */
+  function neutralField(k) {
+    k = str(k);
+    if (/^Related services \((?!coordinator\)).+\)$/i.test(k)) return 'Related services (Coordinator)';
+    if (/^Last contact: (?!(parent|bcba|provider\(s\)|coordinator)$).+$/i.test(k)) return 'Last contact: Coordinator';
+    return k;
+  }
+  function isEditable(k) { return EDITABLE.indexOf(neutralField(k)) >= 0; }
+  /** One date format on screen: "Nov 4, 2026". Accepts 2026-11-04 (with or without a time) and 11/4/2026. Anything else stays as written. */
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtDate(v) {
+    var t = str(v), m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+Z?)?$/.exec(t), y, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) { y = +m[3]; mo = +m[1]; d = +m[2]; }
+    else return t;
+    return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? MON[mo - 1] + ' ' + d + ', ' + y : t;
+  }
 
   // Optional source fields are used only when supplied; never infer financial values. Case numbers are never shown (Roni, Nov 15: billing staff need them, this app does not).
   function maskSSN(v) {
@@ -51,9 +86,12 @@
       recordId: val(r.record_id), service: val(r.service), status: val(r.status), provider: val(r.provider),
       authStart: val(r.auth_start), authEnd: val(r.auth_end), hours: val(r.authorized_hours), units: val(r.authorized_units),
       frequency: val(r.frequency), rate: val(r.rate), funding: val(r.funding_source), source: val(r.source),
-      // Hour bank from the roster (real live fields): total, used and percent left exactly as the API sends them; never computed here.
+      // Hour bank from the roster (real live fields). Shown in hours (Roni, Nov 29): left = total minus used, both as sent.
+      // Only when either is missing does the percent the API sends show, labelled as a percent.
       services: Array.isArray(r.services) ? r.services : [],
-      bankTotal: num(r.bank_total), bankUsed: num(r.bank_used), bankLeft: num(r.bank_pct) ? num(r.bank_pct) + '%' : ''
+      bankTotal: num(r.bank_total), bankUsed: num(r.bank_used),
+      bankLeft: num(r.bank_total) !== '' && num(r.bank_used) !== '' ? String(Math.round((+r.bank_total - +r.bank_used) * 100) / 100) : '',
+      bankPct: num(r.bank_pct)
     }; });
   }
 
@@ -118,7 +156,7 @@
         var c = byCase[str(id)]; if (c) link(p, c, val(cp.discipline), {}, 'Student chart');
       });
     });
-    list.sort(byStr('name'));
+    list.sort(byLast('name'));
     return list;
   }
   function findProvider(list, name) {
@@ -156,7 +194,8 @@
       var team = c.team || [], f = c.fields || {};
       var direct = team.filter(function (m) { return !/^(parent|guardian|related service|bcba)$/i.test(m.role); });
       var asg = (c.assignments || []).filter(function (a) { return !/^(parent|guardian)$/i.test(str(a.role)); }).map(function (a) { return { provider: str(a.provider), provider_id: str(a.provider_id), role: str(a.role), setting: val(a.setting), schedule: val(a.schedule), mandate: val(a.mandate), auth_expiry: val(a.auth_expiry), status: val(a.status), notes: val(a.notes), open: /^(tbd|open|unassigned|vacant|none|n\/a|\?)$/i.test(str(a.provider)) }; });
-      var fields = EDITABLE.filter(function (k) { return k in f; }).map(function (k) { return { k: k, v: val(f[k]) }; });
+      var fields = Object.keys(f).filter(isEditable).map(function (k) { return { k: k, label: neutralField(k), v: val(f[k]) }; })
+        .sort(function (a, b) { return EDITABLE.indexOf(a.label) - EDITABLE.indexOf(b.label); });
       var intake = c.intake ? { status: val(c.intake.status), received: val(c.intake.received), missing: val(c.intake.missing), last: val(c.intake.last), who: val(c.intake.who), welcome: /^not found in email$/i.test(str(c.intake.welcome)) ? '' : val(c.intake.welcome),
         links: (c.intake.links || []).map(safeUrl).filter(Boolean) } : null;
       var ensora = c.ensora ? { use: val(c.ensora.use), data: val(c.ensora.data), last: val(c.ensora.last), source: val(c.ensora.source), sourceUrl: safeUrl(c.ensora.source), missing: val(c.ensora.missing) } : null;
@@ -185,9 +224,10 @@
     });
     var gaps = (b.unstaffed || []).map(function (g) { return { case_id: str(g.case_id), student: str(g.student), role: str(g.role), since: str(g.since), days: g.days, departed: str(g.departed) }; });
     students.forEach(function (s) { s.openRoles.forEach(function (r) { if (!gaps.some(function (g) { return g.case_id === s.id && g.role.toLowerCase() === r.toLowerCase(); })) gaps.push({ case_id: s.id, student: s.name, role: r, since: '', days: null, departed: '' }); }); });
+    gaps.sort(byLast('student'));
     return {
       me: str(b.me) || 'Roni', today: str(b.today), v4: b.v4 && b.v4.api === 'v4' ? b.v4 : null,
-      students: students.slice().sort(byStr('name')), providers: providers, schedules: schedules, gaps: gaps, ambiguous: ambiguous,
+      students: students.slice().sort(byLast('name')), providers: providers, schedules: schedules, gaps: gaps, ambiguous: ambiguous,
       queue: queue, requests: (b.requests || []).map(function (r) { return { id: str(r.id), ts: str(r.timestamp), case_id: str(r.case_id), student: str(r.student), text: str(r.text), status: str(r.status), reply: str(r.reply), replied: str(r.replied_at) }; }),
       reports: reports, todayItems: (b.today_items || []).map(function (i) { return { trigger: trig[i.trigger] || str(i.trigger), student: str(i.student), case_id: str(i.case_id), recipient: str(i.recipient), note: str(i.note) }; }),
       sync: b.sync || null, chartSync: b.chart_sync ? { ok: !!b.chart_sync.ok, rows: b.chart_sync.rows, matched: b.chart_sync.matched, unmatched: (b.chart_sync.unmatched || []).length, error: str(b.chart_sync.error) } : null,
@@ -240,7 +280,7 @@
   function noteProviders(notes) {
     var seen = {}, out = [];
     (notes || []).forEach(function (n) { if (!seen[n.providerKey]) { seen[n.providerKey] = 1; out.push({ key: n.providerKey, name: n.provider || '(no provider)' }); } });
-    return out.sort(byStr('name'));
+    return out.sort(byLast('name'));
   }
 
   /* ---------- notes-grounded report draft ---------- */
@@ -441,12 +481,12 @@
   function reviewItems(P, billing) {
     var g = queueGroups(P), out = [];
     g.needsYou.forEach(function (x) { out.push({ kind: 'Draft message', href: '#/item/' + x.id, title: x.title, sub: x.recipient && x.title.indexOf(x.recipient) < 0 ? x.recipient : x.student }); });
-    (P.reports || []).filter(function (r) { return r.status === 'draft'; }).forEach(function (r) { out.push({ kind: 'Report draft', href: '#/report/' + r.id, title: r.title, sub: r.created.slice(0, 10) }); });
+    (P.reports || []).filter(function (r) { return r.status === 'draft'; }).forEach(function (r) { out.push({ kind: 'Report draft', href: '#/report/' + r.id, title: r.title, sub: fmtDate(r.created.slice(0, 10)) }); });
     ((billing && billing.available && billing.batches) || []).filter(function (b) { return b.audit.status !== 'Signed off'; }).forEach(function (b) { out.push({ kind: 'Billing', href: '#/billing/' + encodeURIComponent(b.id), title: b.id, sub: b.audit.status }); });
     return out;
   }
 
-  var api = { maskSSN: maskSSN, documents: documents, caseRecords: caseRecords, EDITABLE: EDITABLE, val: val, safeUrl: safeUrl, hkey: hkey, providerIndex: providerIndex, findProvider: findProvider,
+  var api = { sortName: sortName, byLast: byLast, nameLetter: nameLetter, neutralField: neutralField, isEditable: isEditable, fmtDate: fmtDate, maskSSN: maskSSN, documents: documents, caseRecords: caseRecords, EDITABLE: EDITABLE, val: val, safeUrl: safeUrl, hkey: hkey, providerIndex: providerIndex, findProvider: findProvider,
     normalizeBootstrap: normalizeBootstrap, student: student, queueGroups: queueGroups, normalizeClinical: normalizeClinical,
     filterNotes: filterNotes, noteProviders: noteProviders, buildReportDraft: buildReportDraft, searchAll: searchAll, reviewItems: reviewItems,
     normName: normName, normService: normService,

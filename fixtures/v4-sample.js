@@ -70,7 +70,7 @@ window.TTG_V4_FIXTURES = {
     "gaps": [],
     "fields": {
      "Parent contact": "Parent of Avery (demo)",
-     "Related services (Nina)": "Morgan Lane OT; Taylor Brook Speech",
+     "Related services (Coordinator)": "Morgan Lane OT; Taylor Brook Speech",
      "Roster notes (live issues)": "Wants Saturday slot",
      "Hour bank total": "200",
      "Hours used": "150",
@@ -81,7 +81,7 @@ window.TTG_V4_FIXTURES = {
      "Last contact: parent": "10/25/2026",
      "Last contact: BCBA": "10/31/2026",
      "Last contact: provider(s)": "[no source]",
-     "Last contact: Nina": "[no source]",
+     "Last contact: Coordinator": "[no source]",
      "Assessment/report due": "[no source]",
      "Progress report due": "11/26/2026",
      "Tx plan review": "[no source]",
@@ -233,7 +233,7 @@ window.TTG_V4_FIXTURES = {
     "gaps": [],
     "fields": {
      "Parent contact": "Parent of Blake (demo)",
-     "Related services (Nina)": "[no source]",
+     "Related services (Coordinator)": "[no source]",
      "Roster notes (live issues)": "[no source]",
      "Hour bank total": "[no source]",
      "Hours used": "[no source]",
@@ -244,7 +244,7 @@ window.TTG_V4_FIXTURES = {
      "Last contact: parent": "11/3/2026",
      "Last contact: BCBA": "[no source]",
      "Last contact: provider(s)": "[no source]",
-     "Last contact: Nina": "[no source]",
+     "Last contact: Coordinator": "[no source]",
      "Assessment/report due": "[no source]",
      "Progress report due": "[no source]",
      "Tx plan review": "[no source]",
@@ -312,7 +312,7 @@ window.TTG_V4_FIXTURES = {
     ],
     "fields": {
      "Parent contact": "[no source]",
-     "Related services (Nina)": "[no source]",
+     "Related services (Coordinator)": "[no source]",
      "Roster notes (live issues)": "[no source]",
      "Hour bank total": "[no source]",
      "Hours used": "[no source]",
@@ -323,7 +323,7 @@ window.TTG_V4_FIXTURES = {
      "Last contact: parent": "[no source]",
      "Last contact: BCBA": "[no source]",
      "Last contact: provider(s)": "[no source]",
-     "Last contact: Nina": "[no source]",
+     "Last contact: Coordinator": "[no source]",
      "Assessment/report due": "[no source]",
      "Progress report due": "[no source]",
      "Tx plan review": "[no source]",
@@ -397,7 +397,7 @@ window.TTG_V4_FIXTURES = {
     "gaps": [],
     "fields": {
      "Parent contact": "[no source]",
-     "Related services (Nina)": "[no source]",
+     "Related services (Coordinator)": "[no source]",
      "Roster notes (live issues)": "[no source]",
      "Hour bank total": "[no source]",
      "Hours used": "[no source]",
@@ -408,7 +408,7 @@ window.TTG_V4_FIXTURES = {
      "Last contact: parent": "[no source]",
      "Last contact: BCBA": "[no source]",
      "Last contact: provider(s)": "[no source]",
-     "Last contact: Nina": "[no source]",
+     "Last contact: Coordinator": "[no source]",
      "Assessment/report due": "[no source]",
      "Progress report due": "[no source]",
      "Tx plan review": "[no source]",
@@ -537,22 +537,22 @@ window.TTG_V4_FIXTURES = {
    }
   ],
   "settings": {
-   "josh_days": {
+   "director_days": {
     "value": 7,
     "label": "Director update every (days)",
     "row": 2
    },
-   "josh_weekday": {
+   "director_weekday": {
     "value": "Fri",
     "label": "Director update day",
     "row": 3
    },
-   "nina_days": {
+   "coordinator_days": {
     "value": 7,
     "label": "Coordinator sync every (days)",
     "row": 4
    },
-   "nina_weekday": {
+   "coordinator_weekday": {
     "value": "Mon",
     "label": "Coordinator sync day",
     "row": 5
@@ -602,12 +602,12 @@ window.TTG_V4_FIXTURES = {
     "label": "Signed SVL due by business day",
     "row": 14
    },
-   "last_josh_update": {
+   "last_director_update": {
     "value": "",
     "label": "Last Director update (auto)",
     "row": 15
    },
-   "last_nina_sync": {
+   "last_coordinator_sync": {
     "value": "",
     "label": "Last Coordinator sync (auto)",
     "row": 16
