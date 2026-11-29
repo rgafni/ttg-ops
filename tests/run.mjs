@@ -294,7 +294,7 @@ test('app: open items — edit/approve/dismiss/reopen go through queueAction; ap
   const s = server(liveFX()); let ok = false;
   const t = boot({ key: KEY, fetchImpl: s.fetchImpl, confirm: () => ok, fields: { qSubject: 'New subject', qMessage: 'Edited text' } }); await flush();
   const q = M.queueGroups(t.app.S.P).needsYou[0]; const h = await t.go('#/item/' + q.id);
-  assert.match(h, /Approve for Katya/); assert.match(h, /does not send anything/);
+  assert.match(h, /Approve for the assistant/); assert.match(h, /does not send anything/);
   await t.act('q', { 'data-op': 'approve', 'data-id': q.id }); assert.ok(!t.fetches.some(f => f.body.action === 'queueAction'));
   ok = true; await t.act('q', { 'data-op': 'edit', 'data-id': q.id }); await t.act('q', { 'data-op': 'approve', 'data-id': q.id });
   const qa = t.fetches.filter(f => f.body.action === 'queueAction').map(f => f.body.data);
@@ -387,7 +387,7 @@ test('REGRESSION SW: requests with a query (e.g. ?k=) are never cached; shell ca
   await flush();
   assert.ok(!puts.some(p => /\?|SECRET/.test(p)), 'cached a query URL: ' + puts);
   assert.deepStrictEqual(puts, ['https://rgafni.github.io/ttg-ops/app.js']);
-  assert.match(read('sw.js'), /ttgops-v16/);
+  assert.match(read('sw.js'), /ttgops-v20/);
   assert.ok(read('app.js').includes("navigator.serviceWorker.register('sw.js')"), 'app must register the new worker so old caches are purged');
 });
 /* Student/provider record redesign. Optional fields (OSIS, case numbers, rates, SSN) are NOT sent by the live API today, so the
@@ -409,7 +409,7 @@ test('records: student has exactly seven requested sections in order, no field d
   const a = t.app.S.P.students.find(x => x.name === 'Avery Demo'); await t.go('#/student/' + a.id); await flush();
   assert.deepStrictEqual(sectionNames(t.html), ['Child info', 'Cases', 'Providers', 'Schedule', 'Billing', 'Documents', 'Clinical Data']);
   assert.doesNotMatch(t.html.replace(/<details[\s\S]*?<\/details>/g, ''), /Hours &amp; key dates|Hours & key dates|Not on file|Last contact:|Sched vs delivered|Notes submitted|Assessment\/report due/);
-  assert.match(t.html, /2019-03-04/); assert.match(t.html, /DEMO-OSIS-0001/); assert.match(t.html, /Sample School/); assert.match(t.html, /Fictional District/);
+  assert.match(t.html, /Mar 4, 2019/); assert.match(t.html, /DEMO-OSIS-0001/); assert.match(t.html, /Sample School/); assert.match(t.html, /Fictional District/);
   assert.match(t.html, /Parent of Avery/); assert.match(t.html, /id="caseNote"/); assert.match(t.html, /data-act="case-edit"/);
 });
 test('records: one card per case record, case numbers never shown even when supplied, units and hours are never conflated', async () => {
@@ -420,7 +420,7 @@ test('records: one card per case record, case numbers never shown even when supp
   assert.doesNotMatch(t.html, /DEMO-CASE|Case #|Case number/); assert.ok(!('number' in a.caseRecords[0]));
   assert.match(html, /Authorized hours<\/dt><dd>30/); assert.match(html, /Authorized units<\/dt><dd>24/);
   assert.match(html, /\$50\/hour \(fictional\)/); assert.match(html, /Sample funding/);
-  assert.match(html, /2026-09-01/); assert.match(html, /2027-01-05/);
+  assert.match(html, /Sep 1, 2026/); assert.match(html, /Jan 5, 2027/);
   assert.equal((html.match(/<h3>/g) || []).length, 2);
 });
 test('records: absent live fields stay absent; no invented OSIS, case numbers, rates, hours or SSN', async () => {
@@ -516,7 +516,7 @@ test('records: sections open only when tapped, each with a one-line summary; sch
   const secs = [...t.html.matchAll(/<details class="card record-section"[^>]*>/g)].map(m => m[0]);
   assert.equal(secs.length, 7); assert.ok(secs.every(x => !/ open/.test(x)), 'all collapsed');
   assert.match(t.html, /12 h a week scheduled/); assert.match(t.html, /class="mini-week"/); assert.match(t.html, /data-act="cal-open"/);
-  assert.match(t.html, /4 notes · latest 2026-11-04/); assert.match(t.html, /BCBA Robin Vale/);
+  assert.match(t.html, /4 notes · latest Nov 4, 2026/); assert.match(t.html, /BCBA Robin Vale/);
 });
 test('students: no unexplained color pills; reasons in words; By BCBA groups students under each BCBA', async () => {
   const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
@@ -561,13 +561,104 @@ test('billing: each line shows schedule context in words (on the schedule that d
   assert.match(t.html, /data-act="bill-sign"[^>]*disabled/);
   assert.doesNotMatch(read('billing-core.js'), /schedule/i);
 });
-test('public files contain only fictional data: no staff full names, real ids, keys or private links', () => {
-  for (const f of ['fixtures/v4-sample.js', 'fixtures/fake-api.js', 'model.js', 'billing-core.js', 'app.js', 'sw.js', 'index.html', 'docs/DEPLOY_PREREQUISITES.md', 'README.md']) {
-    const s = read(f);
-    const banned = ['Nina' + ' Fisher', 'El' + 'lie', 'rgafni' + '84@', 'togethertheygrow' + '\\.com', 'AKfy' + 'cb', 'AI' + 'za', 'sk-[A-Za-z0-9]{10}', 'spreadsheets' + '\\/d\\/', '1[A-Za-z0-9_-]{43}'];
-    assert.ok(!new RegExp(banned.join('|')).test(s), f);
+/* Privacy (widened Nov 29): every file the site serves is scanned, not a hand-picked list. Names and account words are
+   checked as SHA-256 hashes (first 16 hex), so this public test never spells them out. */
+const PUBLISH_EXCLUDE = () => (read('_config.yml').match(/^exclude:\n((?:\s+- .+\n?)+)/m) || ['', ''])[1].split('\n').map(x => x.replace(/^\s*-\s*/, '').trim()).filter(Boolean);
+function servedFiles() {
+  const fs = createRequire(import.meta.url)('fs'), path = createRequire(import.meta.url)('path');
+  const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..'), ex = PUBLISH_EXCLUDE(), out = [];
+  (function walk(d, rel) {
+    for (const n of fs.readdirSync(d)) {
+      const r = rel ? rel + '/' + n : n;
+      if (n.startsWith('.') || n.startsWith('_') || n === 'node_modules' || ex.includes(r)) continue;   // Jekyll never serves dot/underscore files
+      const f = path.join(d, n); if (fs.statSync(f).isDirectory()) walk(f, r); else out.push(r);
+    }
+  })(root, '');
+  return out;
+}
+const BANNED_HASHES = ["a5c299e2fdd21869", "827961b48d1f730d", "027434cce1114811", "abed62c25a567f39", "386a85d8c88778b0", "9be26b6db7519513", "00f0e676636d537d"];
+const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
+const sha16 = w => createRequire(import.meta.url)('crypto').createHash('sha256').update(w).digest('hex').slice(0, 16);
+test('privacy: every served file is free of staff names, account names, real emails or phones, keys and sheet ids', () => {
+  const files = servedFiles().filter(f => !/\.(png|jpe?g|gif|webp|ico)$/i.test(f));
+  assert.ok(files.length >= 15 && files.includes('app.js') && files.includes('index.html'), files.join(','));
+  for (const f of files) {
+    const s = read(f), words = new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2));
+    for (const w of words) assert.ok(!BANNED_HASHES.includes(sha16(w)), f + ': contains a banned name or account word');
+    for (const e of s.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []) assert.match(e, /@(example\.(com|invalid|org)|users\.noreply\.github\.com)$/i, f + ': real-looking email ' + e);
+    for (const ph of s.match(/\(?\b[2-9][0-9]{2}\)?[-. ][0-9]{3}[-. ][0-9]{4}\b/g) || []) assert.match(ph, /[-. )]555[-. ]/, f + ': real-looking phone ' + ph);
+    assert.ok(!/AI[z]a[0-9A-Za-z_-]{20}|sk-[A-Za-z0-9]{10}|spreadsheets\/d\/|\b1[A-Za-z0-9_-]{43}\b|ADMIN_KEY_SHA256|\b[0-9a-f]{64}\b/.test(s), f + ': key, hash or sheet id');
+    if (!['config.js', 'calls-card.js'].includes(f)) assert.ok(!/AKfy[c]b[A-Za-z0-9_-]{20,}/.test(s), f + ': backend address outside config');   // the two API addresses are public by design (key-protected)
+    assert.ok(!/\b\d{3}-\d{2}-\d{4}\b/.test(s.replace(/\b000-00-\d{4}\b/g, '')), f + ': SSN-shaped value');
   }
   assert.match(read('fixtures/v4-sample.js'), /FICTIONAL/);
+});
+test('publish: docs, tests, showcase and platform are not served; Jekyll copies every app file as is; the app shell is all served', () => {
+  const fs = createRequire(import.meta.url)('fs'), ex = PUBLISH_EXCLUDE(), served = servedFiles();
+  ['docs', 'tests', 'showcase', 'platform', 'README.md', 'package.json'].forEach(d => assert.ok(ex.includes(d), d + ' excluded'));
+  assert.ok(!fs.existsSync(new URL('../.nojekyll', import.meta.url)), 'no .nojekyll, so _config.yml applies');
+  assert.ok(!served.some(f => /^(docs|tests|showcase|platform)\//.test(f)));
+  for (const f of served.filter(f => /\.(js|css|html|webmanifest)$/.test(f))) assert.ok(!/^---\s*\n/.test(read(f)), f + ' has no front matter, so Jekyll copies it unchanged');
+  assert.match(read('_config.yml'), /^theme: null$/m, 'no theme, so Pages adds no extra files');
+  const shell = JSON.parse('[' + read('sw.js').match(/SHELL = \[([\s\S]*?)\]/)[1].replace(/'/g, '"') + ']');
+  for (const f of shell) if (f !== './') assert.ok(served.includes(f), 'served: ' + f);
+});
+
+/* ================= Nov 29: last-name order, compact rows, search link, edit labels, dates ================= */
+test('order: A to Z is by last name everywhere (students, providers, BCBA groups, gaps, note providers)', async () => {
+  assert.equal(M.sortName('Avery Demo'), 'demo avery'); assert.equal(M.sortName('Fixture, Riley R.'), 'fixture riley r.');
+  assert.equal(M.sortName('Morgan Lane OT'), 'lane morgan'); assert.equal(M.sortName('José Álvarez Jr.'), 'alvarez jose'); assert.equal(M.nameLetter('Robin Vale (BCBA)'), 'V');
+  const P = M.normalizeBootstrap({ cases: [
+    { id: 'A', student: 'Amy Zimmer', team: [{ name: 'Pat Young', role: 'BCBA' }], assignments: [{ provider: 'Kim Brown', role: 'ABA' }] },
+    { id: 'B', student: 'Zed Adams', team: [{ name: 'Lee Allen', role: 'BCBA' }], open_roles: ['Speech'] },
+    { id: 'C', student: 'Bob Miller', open_roles: ['OT'] }] });
+  same(P.students.map(s => s.name), ['Zed Adams', 'Bob Miller', 'Amy Zimmer']);
+  same(P.providers.map(p => p.name), ['Lee Allen', 'Kim Brown', 'Pat Young']);
+  same(P.gaps.map(g => g.student), ['Zed Adams', 'Bob Miller']);
+  same(M.noteProviders([{ providerKey: 'a', provider: 'Zoe Abbott' }, { providerKey: 'b', provider: 'Al Zane' }]).map(p => p.name), ['Zoe Abbott', 'Al Zane']);
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const h = await t.go('#/students');
+  assert.deepStrictEqual([...h.matchAll(/class="lrow[^"]*" href="#\/student\/[^"]+"[^>]*><span class="lr-body"><span class="lr-l1"><b>([^<]+)/g)].map(m => m[1]), ['Avery Demo', 'Casey Example', 'Riley Fixture', 'Blake Sample']);
+  assert.deepStrictEqual([...h.matchAll(/data-act="az" data-l="([A-Z#])"/g)].map(m => m[1]), ['D', 'E', 'F', 'S']);
+  assert.equal((h.match(/data-letter="/g) || []).length, 4);
+  const pl = await t.go('#/providers/list');
+  const names = [...pl.matchAll(/href="#\/provider\/[^"]+" data-letter="[A-Z]"><span class="lr-body"><span class="lr-l1"><b>([^<]+)/g)].map(m => m[1]);
+  assert.deepStrictEqual(names, ['Jamie Fern', 'Sky Harbor', 'Morgan Lane', 'Taylor Brook', 'Robin Vale'].filter(n => names.includes(n)).length ? names.slice().sort((a, b) => M.sortName(a) < M.sortName(b) ? -1 : 1) : names);
+  await t.act('az', { 'data-l': 'S' });   // jump never throws, even without a real scroll
+});
+test('rows: lists are compact (one or two lines, label and value side by side), no avatars; jump buttons and rows are at least 40 px', async () => {
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const h = await t.go('#/students');
+  assert.doesNotMatch(h, /class="avatar"/); assert.match(h, /<div class="list"><a class="lrow/);
+  assert.match(h, /<span class="lr-l1"><b>Avery Demo<\/b><span class="lr-v">ABA · OT · Speech<\/span><\/span><span class="lr-l2">Speech slot open Thursdays<\/span>/);
+  const css = read('app.css');
+  assert.match(css, /\.lrow \{[^}]*min-height: 44px/); assert.match(css, /\.az button \{[^}]*min-width: 40px; min-height: 40px/);
+  assert.doesNotMatch(css, /\.avatar/);
+});
+test('search: a #/search/<words> link fills the box and shows the matches; typing from Home still keeps names out of the address', async () => {
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const h = await t.go('#/search/Avery');
+  assert.match(h, /id="homeQ" value="Avery"/); assert.match(h, /3 matches/); assert.match(h, /<b>Avery Demo<\/b><span class="lr-v">Student<\/span>/);
+  assert.doesNotMatch(read('app.js'), /location\.hash = '#\/search\/' \+/);
+});
+test('edit: the field dropdown shows short neutral labels (no value cut off); the current value shows under it; the real column is what gets sent', async () => {
+  const live = 'Last contact: ' + 'Pat', rel = 'Related services (' + 'Pat' + ')';
+  assert.equal(M.neutralField(live), 'Last contact: Coordinator'); assert.equal(M.neutralField(rel), 'Related services (Coordinator)');
+  assert.equal(M.neutralField('Last contact: BCBA'), 'Last contact: BCBA'); assert.ok(M.isEditable(live)); assert.ok(!M.isEditable('Student'));
+  const P = M.normalizeBootstrap({ cases: [{ id: 'X', student: 'Ann Test', fields: { [live]: '11/2/2026', 'Parent contact': 'A long parent contact value that used to be cut off in the box' } }] });
+  same(P.students[0].fields.map(f => [f.k, f.label]), [['Parent contact', 'Parent contact'], [live, 'Last contact: Coordinator']]);
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const a = t.app.S.P.students.find(x => x.name === 'Avery Demo'); const h = await t.go('#/student/' + a.id);
+  const sel = h.split('id="editField"')[1].split('</select>')[0];
+  assert.doesNotMatch(sel, /\(Parent of/); assert.match(sel, /<option value="Parent contact">Parent contact<\/option>/); assert.match(h, /id="editNow">Now: /);
+});
+test('dates: one format on screen (Nov 4, 2026) for notes, records, billing and items; anything unreadable stays as written', async () => {
+  assert.equal(M.fmtDate('2026-11-04'), 'Nov 4, 2026'); assert.equal(M.fmtDate('1/5/2027'), 'Jan 5, 2027'); assert.equal(M.fmtDate('2026-11-06T10:00:00Z'), 'Nov 6, 2026');
+  assert.equal(M.fmtDate('TBD'), 'TBD'); assert.equal(M.fmtDate('13/40/2026'), '13/40/2026');
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const pages = [await t.go('#/notes'), await t.go('#/email'), await t.go('#/reports')];
+  const a = t.app.S.P.students.find(x => x.name === 'Avery Demo'); pages.push(await t.go('#/student/' + a.id));
+  for (const h of pages) { const vis = h.replace(/<[^>]+>/g, ' '), m = vis.match(/.{0,60}(\b20\d\d-\d\d-\d\d\b|\b\d{1,2}\/\d{1,2}\/20\d\d\b).{0,30}/); assert.ok(!m, m && m[0]); }
 });
 
 /* ================= pass 2 (Nov 15): edge cases, plain copy, errors, accessibility ================= */
@@ -660,7 +751,7 @@ test('calls card: live Home has the slot (below Needs your review) and loads its
   await t.go('#/'); assert.match(t.html, /id="callsSlot"/);
   const view = t.sb.document.querySelector('#view'); view.querySelector = sel => (sel === '#callsSlot' ? {} : null);
   await t.go('#/review'); await t.go('#/'); await flush();
-  assert.deepStrictEqual(t.scripts, ['calls-card.js?v=3']); assert.ok(t.html.indexOf('Needs your review') < t.html.indexOf('callsSlot'), 'card sits below Needs your review');
+  assert.deepStrictEqual(t.scripts, ['calls-card.js?v=4']); assert.ok(t.html.indexOf('Needs your review') < t.html.indexOf('callsSlot'), 'card sits below Needs your review');
   assert.ok(!t.fetches.some(f => /AKfycbzi_/.test(f.u)), 'the host app itself never calls the Calls API');
   for (const r of ['#/review', '#/students', '#/notes', '#/providers', '#/billing', '#/reports', '#/email', '#/settings']) { await t.go(r); assert.doesNotMatch(t.html, /callsSlot/, r); }
 });
@@ -670,6 +761,62 @@ test('calls card: fixture/sample mode never shows or loads it', async () => {
   const view = t.sb.document.querySelector('#view'); view.querySelector = () => ({});
   await t.go('#/review'); await t.go('#/'); await flush();
   assert.deepStrictEqual(t.scripts.filter(x => /calls-card/.test(x)), []);
+});
+
+/* Nov 22: real bootstrap fields that were sent by the API but dropped on screen. Synthetic data only. */
+test('records: hour bank shows in hours (Roni, Nov 29): total and used as sent, left = total minus used; percent only when hours are missing', async () => {
+  const s = server(liveFX()), t = boot({ key: KEY, fetchImpl: s.fetchImpl }); await flush();
+  const a = t.app.S.P.students.find(x => x.name === 'Lena Live'); await t.go('#/student/' + a.id); await flush();
+  const html = t.html.split('data-section="Cases"')[1].split('</section>')[0];
+  assert.match(html, /Hour bank total<\/dt><dd>200 h/); assert.match(html, /Hours used<\/dt><dd>150 h/); assert.match(html, /Hours left<\/dt><dd>50 h/); assert.doesNotMatch(html, /25%/);
+  assert.match(html, /50\sh left in hour bank/);
+  const b = t.app.S.P.students.find(x => x.name === 'Omar Real'); await t.go('#/student/' + b.id); await flush();
+  const cb = t.html.split('data-section="Cases"')[1].split('</section>')[0].replace(/<details[\s\S]*?<\/details>/g, '');
+  assert.doesNotMatch(cb, /<dt>Hour bank|<dt>Hours used|hour bank/, 'missing bank stays missing');
+});
+test('records: chart-only provider gets the exact cases the API names (case_ids); unknown or duplicated ids link nothing', async () => {
+  const data = liveFX(o => {
+    const cs = o.bootstrap.cases, lena = cs.find(c => c.student === 'Lena Live'), omar = cs.find(c => c.student === 'Omar Real');
+    o.bootstrap.cases.push(Object.assign(clone(omar), { student: 'Omar Real Twin' }));   // same id twice: ambiguous
+    o.bootstrap.chart_sync.providers.push({ name: 'Quinn Chartonly', provider_id: 'PDQ', discipline: 'OT', phone: '555-0199', email: 'quinn@example.com', case_ids: [lena.id, 'NO-SUCH-ID', omar.id] });
+  });
+  const s = server(data), t = boot({ key: KEY, fetchImpl: s.fetchImpl }); await flush();
+  const q = t.app.S.P.providers.find(p => p.name === 'Quinn Chartonly');
+  assert.equal(JSON.stringify(q.cases.map(c => c.student)), '["Lena Live"]');
+  await t.go('#/provider/' + q.key); await flush();
+  assert.match(t.html.split('data-section="Case roster &amp; schedule"')[1] || t.html.split('data-section="Case roster & schedule"')[1], /Lena Live/);
+  const lena = t.app.S.P.students.find(x => x.name === 'Lena Live'); await t.go('#/student/' + lena.id); await flush();
+  assert.match(t.html.split('data-section="Providers"')[1].split('</section>')[0], /Quinn Chartonly/);
+});
+test('records: chart age written as text shows when there is no date of birth; intake welcome documents show (not the "not found" placeholder)', async () => {
+  const data = liveFX(o => { const c = o.bootstrap.cases.find(x => x.student === 'Lena Live'); c.chart.dob = ''; c.chart.age = null; c.chart.age_text = '6 years'; c.intake.welcome = 'Sent 2026-10-01'; });
+  const s = server(data), t = boot({ key: KEY, fetchImpl: s.fetchImpl }); await flush();
+  const a = t.app.S.P.students.find(x => x.name === 'Lena Live'); await t.go('#/student/' + a.id); await flush();
+  assert.match(t.html, /Age<\/dt><dd>6 years/); assert.match(t.html, /Welcome documents<\/dt><dd>Sent Oct 1, 2026/);
+  const d2 = liveFX(o => { o.bootstrap.cases.find(x => x.student === 'Lena Live').intake.welcome = 'Not found in email'; });
+  const s2 = server(d2), t2 = boot({ key: KEY, fetchImpl: s2.fetchImpl }); await flush();
+  await t2.go('#/student/' + t2.app.S.P.students.find(x => x.name === 'Lena Live').id); await flush();
+  assert.doesNotMatch(t2.html, /Welcome documents/);
+});
+
+test('records: a provider with no clinical notes gets one plain row, not a section that opens to the same sentence', async () => {
+  const t = boot({ search: '?fixtures=1', preloadFixtures: true }); await flush();
+  const p = t.app.S.P.providers.find(x => x.name === 'Jamie Fern'); await t.go('#/notes'); await flush(); await t.go('#/provider/' + p.key); await flush();
+  const row = t.html.split('data-section="Clinical data"')[0].split('<').pop() + t.html.split('data-section="Clinical data"')[1].split('</div>')[0];
+  assert.match(t.html, /record-section empty" data-section="Clinical data"/); assert.match(row, /No clinical notes for this provider yet\./);
+  assert.doesNotMatch(t.html, /No clinical notes connected for this record/);
+});
+
+test('records: Cases lists each service with its mandate and authorization end from the assignments; schedule shows the assignment note', async () => {
+  const s = server(liveFX()), t = boot({ key: KEY, fetchImpl: s.fetchImpl }); await flush();
+  const a = t.app.S.P.students.find(x => x.name === 'Lena Live'); await t.go('#/student/' + a.id); await flush();
+  const cs = t.html.split('data-section="Cases"')[1].split('</section>')[0].replace(/<details class="record-item"[\s\S]*?<\/details>/g, '');
+  assert.match(cs, /By service/); assert.match(cs, /<b>OT<\/b> · Mira South[\s\S]*?mandate 1\.5 h\/week · authorization ends Jan 5, 2027/);
+  const sch = t.html.split('data-section="Schedule"')[1].split('</details>')[0];
+  assert.match(sch, /Note: Thu slot open/);
+  const c = t.app.S.P.students.find(x => x.name === 'Priya True'); await t.go('#/student/' + c.id); await flush();
+  const cc = t.html.split('data-section="Cases"')[1].split('</section>')[0];
+  assert.match(cc, /<b>Para<\/b> · <span[^>]*>Unstaffed/); assert.match(cc, /no mandate on file · no authorization end on file/);
 });
 
 for (const [name, fn] of tests) {

@@ -4,7 +4,7 @@
    Nothing here sends email or texts. Approving a draft only marks it for a person to send. */
 (function () {
   'use strict';
-  var M = window.TTG_V4_MODEL, BC = window.TTG_BILLING;
+  var M = window.TTG_V4_MODEL, BC = window.TTG_BILLING, D = M.fmtDate;   // D: one date format on screen (Nov 4, 2026)
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var view = $('#view');
   var FIXTURE = /[?&](fixtures|demo)=1(&|$)/.test(location.search);
@@ -107,7 +107,7 @@
     if (window.CallsCard) { window.CallsCard.mount(slot, 'ttg'); return; }
     if (S._ccLoad) return; S._ccLoad = true;
     try {
-      var t = document.createElement('script'); t.src = 'calls-card.js?v=3';   // own copy (same file as /hub/calls-card.js), so no other repo's code runs next to the admin key
+      var t = document.createElement('script'); t.src = 'calls-card.js?v=4';   // own copy (hub file, wording without staff names), so no other repo's code runs next to the admin key
       t.onload = function () { if (S.mode === 'live' && S.route === 'home' && window.CallsCard) { var sl = view.querySelector('#callsSlot'); if (sl) window.CallsCard.mount(sl, 'ttg'); } };
       t.onerror = function () { S._ccLoad = false; };
       document.head.appendChild(t);
@@ -160,25 +160,38 @@
     return h;
   };
   ROUTES.search = function () {
+    if (S.params[0] !== undefined && S._searchParam !== S.params[0]) { S._searchParam = S.params[0]; S.q = String(S.params[0]).trim(); }   // a #/search/Avery link fills the box
     if (!S.clinical) ensureClinical();
     var hits = M.searchAll(S.q, S.P, S.clinical), h = head('Search');
     h += '<form data-submit="home-search"><input class="search" id="homeQ" value="' + esc(S.q) + '" autocomplete="off" placeholder="Search students, providers, notes" aria-label="Search students, providers, notes and items"></form>';
     if (!S.q) h += '<div class="list-empty">Type a name, a service or a word from a note.</div>';
     else if (!hits.length) h += '<div class="list-empty">No matches for \u201c' + esc(S.q) + '\u201d.</div>';
     else h += '<p class="muted">' + plural(hits.length, 'match') .replace('matchs', 'matches') + '</p>';
-    hits.forEach(function (x) { h += '<a class="card row" href="' + esc(x.href) + '"><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc(x.type + (x.sub ? ' · ' + x.sub : '')) + '</small></div><span class="chev"></span></a>'; });
+    if (hits.length) h += '<div class="list">' + hits.map(function (x) { return lrow(x.href, x.title, x.type, x.sub, ''); }).join('') + '</div>';
     return h;
   };
 
   /* ---------- STUDENTS ---------- */
   // Health colors are spelled out as words ("Check: service"), never shown as unexplained colored dots.
   function healthWords(hl) { return ['relationship', 'service', 'clinical', 'billing'].filter(function (k) { return hl && (hl[k] === 'red' || hl[k] === 'yellow'); }); }
-  function studentRow(s) {
-    var ini = s.name.split(/\s+/).map(function (p) { return p[0] || ''; }).join('').slice(0, 2).toUpperCase(), chk = healthWords(s.health);
+  // Compact list rows (Roni, Nov 29): one or two lines, label and value side by side, at least 44 px tall to tap.
+  function lrow(href, title, value, line2, cls, letter) {
+    return '<a class="lrow' + (cls ? ' ' + cls : '') + '" href="' + esc(href) + '"' + (letter ? ' data-letter="' + esc(letter) + '"' : '') + '><span class="lr-body"><span class="lr-l1"><b>' + esc(title) + '</b>' +
+      (value ? '<span class="lr-v">' + esc(value) + '</span>' : '') + '</span>' + (line2 ? '<span class="lr-l2">' + esc(line2) + '</span>' : '') + '</span><span class="chev"></span></a>';
+  }
+  // A to Z jump: one button per first letter of the last name that is in the list. Rows carry data-letter on the first of each letter.
+  function azBar(list, nameKey) {
+    var seen = [];
+    list.forEach(function (x) { var l = M.nameLetter(x[nameKey]); if (seen.indexOf(l) < 0) seen.push(l); });
+    if (seen.length < 2) return '';
+    return '<nav class="az" aria-label="Jump to a letter">' + seen.map(function (l) { return '<button type="button" data-act="az" data-l="' + esc(l) + '" aria-label="Jump to ' + esc(l) + '">' + esc(l) + '</button>'; }).join('') + '</nav>';
+  }
+  function firstOfLetter(list, nameKey) { var seen = {}; return list.map(function (x) { var l = M.nameLetter(x[nameKey]); if (seen[l]) return ''; seen[l] = 1; return l; }); }
+  function studentRow(s, letter) {
+    var chk = healthWords(s.health);
     var un = s.openRoles.length && !/unstaff/i.test(s.why) ? 'Unstaffed: ' + s.openRoles.join(', ') : '';
     var why = [s.why, un].filter(Boolean).join(' · ') || (chk.length ? 'Check: ' + chk.join(', ') : '');
-    return '<a class="card row" href="#/student/' + encodeURIComponent(s.id) + '"><div class="avatar">' + esc(ini) + '</div><div class="grow"><b>' + esc(s.name) + '</b><small>' +
-      esc(s.services.join(' · ') || s.setting || 'No services on file') + '</small>' + (why ? '<small class="why">' + esc(why) + '</small>' : '') + '</div><span class="chev"></span></a>';
+    return lrow('#/student/' + encodeURIComponent(s.id), s.name, s.services.join(' · ') || s.setting || 'No services on file', why, why ? 'has-why' : '', letter);
   }
   ROUTES.students = function () {
     var q = S.stuQ.toLowerCase(), list = S.P.students.filter(function (s) { return !q || (s.name + ' ' + s.services.join(' ') + ' ' + s.bcba.map(function (b) { return b.name; }).join(' ') + ' ' + (s.providers || []).map(function (b) { return b.name; }).join(' ')).toLowerCase().indexOf(q) >= 0; });
@@ -188,25 +201,25 @@
     h += '<input class="search" data-change="stu-filter" value="' + esc(S.stuQ) + '" placeholder="Filter by name, service or provider" aria-label="Filter students by name, service or provider" style="margin-bottom:12px">';
     h += '<div class="chip-row seg"><a class="chip' + (by === 'name' ? ' on' : '') + '" href="#/students">A to Z</a><a class="chip' + (by === 'bcba' ? ' on' : '') + '" href="#/students/bcba">By BCBA</a></div>';
     if (!list.length) h += '<div class="list-empty">' + (S.P.students.length ? 'No students match.' : 'No students on file.') + '</div>';
-    if (by === 'name') list.forEach(function (s) { h += studentRow(s); });
+    if (by === 'name' && list.length) { var fl = firstOfLetter(list, 'name'); h += azBar(list, 'name') + '<div class="list">' + list.map(function (s, i) { return studentRow(s, fl[i]); }).join('') + '</div>'; }
     else {
       var groups = {}, order = [];
       list.forEach(function (s) {
         var names = s.bcba.length ? s.bcba.map(function (b) { return b.name; }) : [''];
         names.forEach(function (n) { if (!groups[n]) { groups[n] = []; order.push(n); } groups[n].push(s); });
       });
-      order.sort(function (a, b) { return !a ? 1 : !b ? -1 : a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+      order.sort(function (a, b) { return !a ? 1 : !b ? -1 : M.sortName(a) < M.sortName(b) ? -1 : 1; });   // BCBAs by last name too
       order.forEach(function (n) {
         var bk = n && (M.findProvider(S.P.providers, n) || {}).key;
         h += '<div class="sec">' + (n ? (bk ? '<a href="#/provider/' + esc(bk) + '">' + esc(n) + '</a>' : esc(n)) : 'No BCBA on file') + ' <span class="muted">' + plural(groups[n].length, 'student') + '</span></div>';
-        groups[n].forEach(function (s) { h += studentRow(s); });
+        h += '<div class="list">' + groups[n].map(function (s) { return studentRow(s); }).join('') + '</div>';
       });
     }
     return h;
   };
   // Record pages show only sourced values, with one compact empty state per section.
   function presentKV(rows) {
-    var kept = rows.map(function (r) { return [r[0], M.val(r[1])]; }).filter(function (r) { return r[1] !== ''; });
+    var kept = rows.map(function (r) { return [r[0], D(M.val(r[1])).replace(/\b\d{4}-\d{2}-\d{2}\b/g, D)]; }).filter(function (r) { return r[1] !== ''; });
     return kept.length ? kv(kept) : '';
   }
   // Each record section is one tappable row with a one-line summary; details open only when tapped.
@@ -238,10 +251,13 @@
     return (docs || []).map(function (d) { return recordItem((d.url ? ext(d.url, d.title || 'Document') : esc(d.title)) + (d.status ? ' · ' + esc(d.status) : '')); }).join('');
   }
   function caseEditor(s) {
-    return '<details class="record-item"><summary>Edit case fields</summary><div class="selects"><label for="editField">Field</label><select id="editField">' +
-      s.fields.map(function (f) { return opt(f.k, f.k + (f.v ? ' (' + f.v.slice(0, 30) + ')' : ''), false); }).join('') + '</select><label for="editValue">New value</label><input id="editValue" class="field" autocomplete="off"></div>' +
+    // Short labels only, so the closed dropdown never cuts a value in half; the current value shows under it.
+    var f0 = s.fields[0];
+    return '<details class="record-item"><summary>Edit case fields</summary><div class="selects"><label for="editField">Field</label><select id="editField" data-change="edit-pick" data-id="' + esc(s.id) + '">' +
+      s.fields.map(function (f) { return opt(f.k, f.label || f.k, false); }).join('') + '</select><p class="muted edit-now" id="editNow">' + esc(nowText(f0)) + '</p><label for="editValue">New value</label><input id="editValue" class="field" autocomplete="off"></div>' +
       '<button class="btn secondary" type="button" data-act="case-edit" data-id="' + esc(s.id) + '" style="margin-top:10px">Save field</button><p class="muted">Changes the Case Board only; the roster is never written.</p></details>';
   }
+  function nowText(f) { return f ? 'Now: ' + (f.v ? D(f.v) : 'empty') : ''; }
   function recordBilling(match) {
     if (S.loading.billing || !S.billing) return '<p class="muted">Loading billing…</p>';
     if (!S.billing.available) return '<p class="muted">' + esc(S.billing.reason || 'Billing source is not connected.') + '</p>';
@@ -249,7 +265,7 @@
     S.billing.batches.forEach(function (b) { b.lines.forEach(function (l, i) { if (!match(l)) return;
       var r = b.review[i] || {}, state = STATE[r.state] || STATE.needs_review;
       // One compact line per billed session; the full comparison lives in the batch.
-      rows.push(recordItem('<div class="row" style="min-height:0"><div class="grow"><b>' + esc((l.date || 'No date') + ' · ' + (l.service || 'No service')) + '</b><small>' +
+      rows.push(recordItem('<div class="row" style="min-height:0"><div class="grow"><b>' + esc((l.date ? D(l.date) : 'No date') + ' · ' + (l.service || 'No service')) + '</b><small>' +
         esc([l.provider, l.duration_min != null ? l.duration_min + ' min' : '', l.units != null ? l.units + ' units' : ''].filter(Boolean).join(' · ')) + '</small></div>' + pill(state[0], state[1]) + '</div>' +
         (r.reasons && r.reasons.length ? '<div class="muted">' + r.reasons.map(function (x) { return esc(plainReason(x, r).replace(' match the note below', ' match the note')); }).join(' · ') + '</div>' : '') +
         '<div class="src"><a href="#/billing/' + encodeURIComponent(b.id) + '">' + esc(b.id) + '</a> · ' + esc(b.audit.status) + '</div>'));
@@ -261,7 +277,7 @@
     if (!S.clinical.available) return '<p class="muted">' + esc(S.clinical.reason) + '</p>';
     if (!notes.length) return '<p class="muted">No clinical notes connected for this record.</p>';
     return '<p><a href="' + href + '"' + (attrs || '') + '>' + notes.length + ' clinical note' + (notes.length === 1 ? '' : 's') + '</a></p>' +
-      notes.slice(0, 5).map(function (n) { return recordItem('<a href="#/note/' + encodeURIComponent(n.id) + '">' + esc(n.date + (n.service ? ' · ' + n.service : '')) + '</a>' +
+      notes.slice(0, 5).map(function (n) { return recordItem('<a href="#/note/' + encodeURIComponent(n.id) + '">' + esc(D(n.date) + (n.service ? ' · ' + n.service : '')) + '</a>' +
         '<div class="muted">' + esc(n.student + (n.provider ? ' · ' + n.provider : '')) + '</div><div class="note-body clamp">' + esc(n.text) + '</div>'); }).join('');
   }
   ROUTES.student = function () {
@@ -280,10 +296,16 @@
     var cases = s.caseRecords.map(function (r) {
       return recordItem('<h3>' + 'Case record' + '</h3>' + presentKV([
         ['Record ID', r.recordId], ['Service / discipline', r.service], ['Status', r.status], ['Assigned provider', r.provider], ['Authorization starts', r.authStart], ['Authorization ends', r.authEnd],
-        ['Authorized hours', r.hours], ['Authorized units', r.units], ['Frequency', r.frequency], ['Rate', r.rate], ['Funding source', r.funding]]) + (r.source ? '<p class="src">' + esc(r.source) + '</p>' : ''));
+        ['Authorized hours', r.hours], ['Authorized units', r.units], ['Frequency', r.frequency], ['Rate', r.rate], ['Funding source', r.funding],
+        ['Hour bank total', r.bankTotal ? r.bankTotal + ' h' : ''], ['Hours used', r.bankUsed ? r.bankUsed + ' h' : ''], ['Hours left', r.bankLeft ? r.bankLeft + ' h' : ''],
+        ['Hour bank left (percent)', r.bankLeft ? '' : r.bankPct ? r.bankPct + '%' : '']]) +
+        (r.services.length ? '<p class="muted" style="margin-top:8px">By service</p>' + r.services.map(function (v) {
+          return '<div class="svc-line"><b>' + esc(v.service || 'Service') + '</b> · ' + (v.open ? pill('Unstaffed', 'warn') : esc(v.provider || 'No provider named')) +
+            '<div class="muted">' + esc([v.mandate ? 'mandate ' + v.mandate + ' h/week' : 'no mandate on file', v.authEnd ? 'authorization ends ' + D(v.authEnd) : 'no authorization end on file'].join(' · ')) + '</div></div>';
+        }).join('') : '') + (r.source ? '<p class="src">' + esc(r.source) + '</p>' : ''));
     }).join('');
-    var auth = s.caseRecords.map(function (r) { return r.authEnd; }).filter(Boolean)[0];
-    h += recordSection('Cases', cases + caseEditor(s), 'No case records connected.', plural(s.caseRecords.length, 'case record') + (auth ? ' · authorization ends ' + auth : ''));
+    var auth = s.caseRecords.map(function (r) { return r.authEnd; }).filter(Boolean)[0], left = s.caseRecords.map(function (r) { return r.bankLeft; }).filter(Boolean)[0];
+    h += recordSection('Cases', cases + caseEditor(s), 'No case records connected.', plural(s.caseRecords.length, 'case record') + (auth ? ' · authorization ends ' + D(auth) : '') + (left ? ' · ' + left + '\u00a0h left in hour bank' : ''));
     var team = S.P.providers.filter(function (p) { return p.cases.some(function (x) { return x.case_id === s.id; }); }).map(function (p) {
       var roles = p.cases.filter(function (x) { return x.case_id === s.id; }).map(function (x) { return x.role; }).filter(Boolean);
       return recordItem('<a href="#/provider/' + esc(p.key) + '">' + esc(p.name) + '</a>' + presentKV([['Discipline', roles.join(' · ')], ['Phone', p.phone], ['Email', p.email]]));
@@ -297,7 +319,7 @@
     var schedule = (plan.some(function (a) { return a.slots.length; }) ? miniWeek(plan) : '') + plan.map(function (a) {
       var vs = a.vsMandate === 'under' || a.vsMandate === 'over' ? pill('Scheduled ' + M.fmtHours(a.minutes) + ', mandate ' + M.fmtHours(a.mandateMin), 'warn') : '';
       return recordItem('<b>' + esc(a.role || 'Service') + '</b> · ' + (a.open ? pill('Unstaffed', 'warn') : a.providerKey ? '<a href="#/provider/' + esc(a.providerKey) + '">' + esc(a.provider) + '</a>' : esc(a.provider)) +
-        '<div class="muted">' + esc(a.schedule || 'No schedule on file') + (a.mandateMin != null ? ' · mandate ' + esc(M.fmtHours(a.mandateMin)) + '/week' : '') + '</div>' + (vs ? '<div class="ev-flags">' + vs + '</div>' : ''));
+        '<div class="muted">' + esc(a.schedule || 'No schedule on file') + (a.mandateMin != null ? ' · mandate ' + esc(M.fmtHours(a.mandateMin)) + '/week' : '') + '</div>' + (a.notes ? '<div class="muted">Note: ' + esc(a.notes) + '</div>' : '') + (vs ? '<div class="ev-flags">' + vs + '</div>' : ''));
     }).join('');
     // Chart schedule has its own provenance; it is not evidence of delivered sessions.
     if (c.schedule && !plan.some(function (a) { return a.schedule === c.schedule; })) schedule += presentKV([['Chart schedule', c.schedule], ['Chart hours / week', c.hours]]);
@@ -306,7 +328,7 @@
     var bm = function (l) { return l.case_id === s.id && l.case_status === 'matched'; };
     h += recordSection('Billing', recordBilling(bm), 'No billing lines for this child.', billingSummary(bm));
     var it = s.intake, en = s.ensora, docs = docLinks(s.documents);
-    if (it) docs += presentKV([['Intake status', it.status], ['Received', it.received], ['Missing documents', it.missing]]) + it.links.map(function (u, i) { return '<p>' + ext(u, 'Document folder ' + (i + 1)) + '</p>'; }).join('');
+    if (it) docs += presentKV([['Intake status', it.status], ['Received', it.received], ['Missing documents', it.missing], ['Welcome documents', it.welcome]]) + it.links.map(function (u, i) { return '<p>' + ext(u, 'Document folder ' + (i + 1)) + '</p>'; }).join('');
     if (en) docs += presentKV([['Ensora records', en.data], ['Last capture', en.last], ['Missing records', en.missing]]) + (en.sourceUrl ? '<p>' + ext(en.sourceUrl, 'Ensora source') + '</p>' : '');
     S.P.reports.filter(function (r) { return r.scope === s.name; }).forEach(function (r) { docs += recordItem('<a href="#/report/' + encodeURIComponent(r.id) + '">' + esc(r.title) + '</a> ' + pill(r.status, r.status === 'draft' ? 'warn' : '')); });
     var nRep = S.P.reports.filter(function (r) { return r.scope === s.name; }).length;
@@ -314,9 +336,9 @@
     var notes = S.clinical && S.clinical.available ? M.filterNotes(S.clinical.notes, { caseId: s.id }) : [];
     var clinical = presentKV([['Goals', s.goals]]) + clinicalSummary(notes, '#/notes/' + encodeURIComponent(s.id));
     clinical += '<details class="record-item"><summary>Case history & notes</summary><p class="muted">Case notes and edits, separate from clinical notes.</p>' +
-      s.caseLog.slice(0, 8).map(function (n) { return '<div style="margin-top:8px"><span class="src">' + esc(n.ts.slice(0, 10)) + ' · ' + esc(n.type) + '</span><div class="note-body">' + esc(n.text) + '</div></div>'; }).join('') +
+      s.caseLog.slice(0, 8).map(function (n) { return '<div style="margin-top:8px"><span class="src">' + esc(D(n.ts.slice(0, 10))) + ' · ' + esc(n.type) + '</span><div class="note-body">' + esc(n.text) + '</div></div>'; }).join('') +
       '<textarea id="caseNote" class="field" rows="2" placeholder="Add a case note"></textarea><button class="btn secondary" type="button" data-act="case-note" data-id="' + esc(s.id) + '">Save note</button></details>';
-    h += recordSection('Clinical Data', clinical, 'No clinical data connected.', notes.length ? plural(notes.length, 'note') + ' · latest ' + notes.map(function (n) { return n.date; }).sort().pop() : S.clinical && S.clinical.available ? 'No clinical notes yet' : '');
+    h += recordSection('Clinical Data', clinical, 'No clinical data connected.', notes.length ? plural(notes.length, 'note') + ' · latest ' + D(notes.map(function (n) { return n.date; }).sort().pop()) : S.clinical && S.clinical.available ? 'No clinical notes yet' : '');
     return h;
   };
 
@@ -360,12 +382,12 @@
       h += noteCard(n, !f.caseId);
     });
     var ses = M.filterNotes(C.sessions, { caseId: f.caseId, from: f.from, to: f.to }).filter(function (s) { return !f.providerKey || M.findProvider(S.P.providers, s.provider) && M.findProvider(S.P.providers, s.provider).key === f.providerKey; });
-    if (ses.length) h += warn('<b>Sessions without a note:</b> ' + ses.map(function (s) { return esc(s.date + ' · ' + s.student + ' · ' + (s.service || '') + ' ' + s.provider); }).join('; ') + '. A missing note does not mean a missed session.');
+    if (ses.length) h += warn('<b>Sessions without a note:</b> ' + ses.map(function (s) { return esc(D(s.date) + ' · ' + s.student + ' · ' + (s.service || '') + ' ' + s.provider); }).join('; ') + '. A missing note does not mean a missed session.');
     return h;
   };
   function monthName(ym) { var p = ym.split('-'); return p.length === 2 ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+p[1] - 1] + ' ' + p[0] : ym; }
   function noteCard(n, showStudent) {
-    return '<a class="card note-card" href="#/note/' + encodeURIComponent(n.id) + '"><div class="nc-top"><b>' + esc(n.date) + '</b>' + (showStudent || n.unlinked ? '<span class="nc-stu">' + esc(n.student || 'No student named') + '</span>' : '') +
+    return '<a class="card note-card" href="#/note/' + encodeURIComponent(n.id) + '"><div class="nc-top"><b>' + esc(D(n.date)) + '</b>' + (showStudent || n.unlinked ? '<span class="nc-stu">' + esc(n.student || 'No student named') + '</span>' : '') +
       (n.signed ? '' : pill('Unsigned', 'warn')) + '</div><div class="muted">' + esc((n.service || 'Service not recorded') + ' · ' + (n.provider || 'Provider not recorded') + (n.duration_min ? ' · ' + n.duration_min + ' min' : '')) + '</div>' +
       '<div class="note-body clamp">' + esc(n.text) + '</div></a>';
   }
@@ -374,8 +396,8 @@
     if (!S.clinical) return head('Note', '#/notes', 'Notes') + loadingCard('note');
     var n = (S.clinical.notes || []).concat(S.clinical.unlinked || []).filter(function (x) { return x.id === S.params[0]; })[0];
     if (!n) return head('Note', '#/notes', 'Notes') + '<div class="list-empty">Note not found.</div>';
-    return head(n.date + ' · ' + (n.service || 'Note'), n.unlinked ? '#/notes/unlinked' : '#/notes', 'Notes') + card((n.unlinked ? '<b>' + esc(n.student || 'No student named') + '</b> ' + pill('Not linked to a record', 'warn') : '<b><a href="#/student/' + encodeURIComponent(n.case_id) + '">' + esc(n.student) + '</a></b>') +
-      kv([['Provider', n.provider], ['Service', n.service], ['Time', n.time], ['Duration', n.duration_min ? n.duration_min + ' min' : ''], ['Location', n.location], ['Signature', n.signed || 'Not signed'], ['Created', n.created]]) +
+    return head(D(n.date) + ' · ' + (n.service || 'Note'), n.unlinked ? '#/notes/unlinked' : '#/notes', 'Notes') + card((n.unlinked ? '<b>' + esc(n.student || 'No student named') + '</b> ' + pill('Not linked to a record', 'warn') : '<b><a href="#/student/' + encodeURIComponent(n.case_id) + '">' + esc(n.student) + '</a></b>') +
+      kv([['Provider', n.provider], ['Service', n.service], ['Time', n.time], ['Duration', n.duration_min ? n.duration_min + ' min' : ''], ['Location', n.location], ['Signature', n.signed || 'Not signed'], ['Created', D(n.created)]]) +
       '<div class="note-body">' + esc(n.text) + '</div><div class="src">Source: ' + esc(n.source) + ' · ' + esc(n.id) + '</div>');
   };
 
@@ -387,12 +409,11 @@
     if (S.P.gaps.length) h += gapsCard();
     if (tab === 'providers') {
       if (!S.P.providers.length) h += warn('No providers in the connected sources.');
-      var load = M.providerLoad(S.P);
-      S.P.providers.forEach(function (p) {
+      var load = M.providerLoad(S.P), pf = firstOfLetter(S.P.providers, 'name');
+      if (S.P.providers.length) h += azBar(S.P.providers, 'name') + '<div class="list">' + S.P.providers.map(function (p, i) {
         var l = load[p.key];
-        h += '<a class="card row" href="#/provider/' + esc(p.key) + '"><div class="grow"><b>' + esc(p.name) + '</b><small>' + esc(p.roles.join(' · ') || 'Role not on file') + ' · ' + p.cases.length + ' case' + (p.cases.length === 1 ? '' : 's') +
-          (l && l.minutes ? ' · ' + M.fmtHours(l.minutes) + '/week booked' : '') + '</small></div><span class="chev"></span></a>';
-      });
+        return lrow('#/provider/' + p.key, p.name, p.roles.join(' · ') || 'Role not on file', plural(p.cases.length, 'case') + (l && l.minutes ? ' · ' + M.fmtHours(l.minutes) + '/week booked' : ''), '', pf[i]);
+      }).join('') + '</div>';
     } else {
       S.P.students.forEach(function (s) {
         var rows = S.P.schedules.filter(function (r) { return r.case_id === s.id; });
@@ -495,7 +516,8 @@
     S.P.reports.filter(function (r) { return r.kind === 'provider' && r.scope === p.name; }).forEach(function (r) { docs += recordItem('<a href="#/report/' + encodeURIComponent(r.id) + '">' + esc(r.title) + '</a>'); });
     h += recordSection('Documents', docs, 'No provider documents connected.', docs ? plural((docs.match(/class="record-item"/g) || []).length, 'item') : '');
     var notes = S.clinical && S.clinical.available ? S.clinical.notes.filter(function (x) { return x.providerKey === p.key; }) : [];
-    h += recordSection('Clinical data', clinicalSummary(notes, '#/notes', ' data-act="notes-by-provider" data-key="' + esc(p.key) + '"'), 'No clinical notes for this provider.', notes.length ? plural(notes.length, 'note') : S.clinical && S.clinical.available ? 'No notes yet' : '');
+    var noNotes = !notes.length && S.clinical && S.clinical.available && !S.loading.clinical;   // nothing to open: plain row, said once
+    h += recordSection('Clinical data', noNotes ? '' : clinicalSummary(notes, '#/notes', ' data-act="notes-by-provider" data-key="' + esc(p.key) + '"'), 'No clinical notes for this provider yet.', notes.length ? plural(notes.length, 'note') : '');
     return h;
   };
 
@@ -526,20 +548,20 @@
     h += '<div class="bill-lines">';
     b.lines.forEach(function (l, i) {
       var r = b.review[i] || { state: 'needs_review', reasons: [] }, st = STATE[r.state] || STATE.needs_review, checked = !!b.audit.checks[l.id];
-      h += card('<div class="row"><div class="grow"><b>' + esc(l.date || 'No date') + ' · ' + esc(l.student) + '</b><small>' + esc((l.service || 'No service') + ' · ' + (l.provider || 'No provider') + ' · ' +
+      h += card('<div class="row"><div class="grow"><b>' + esc(l.date ? D(l.date) : 'No date') + ' · ' + esc(l.student) + '</b><small>' + esc((l.service || 'No service') + ' · ' + (l.provider || 'No provider') + ' · ' +
         (l.duration_min != null ? l.duration_min + ' min' : 'no duration') + (l.units != null ? ' · ' + l.units + ' units' : '')) + '</small></div>' + pill(st[0], st[1]) + '</div>' +
         '<div class="muted">' + r.reasons.map(function (x) { return esc(plainReason(x, r)); }).join('<br>') + '</div>' + (ctx[i] ? '<div class="sched-ctx">' + ctx[i] + '</div>' : '') +
-        (r.note ? '<div class="src">Note: <a href="#/note/' + encodeURIComponent(r.note.id) + '">' + esc(r.note.date + ' · ' + (r.note.service || '') + ' · ' + r.note.provider + (r.note.duration_min ? ' · ' + r.note.duration_min + ' min' : '')) + '</a></div>' : '') +
+        (r.note ? '<div class="src">Note: <a href="#/note/' + encodeURIComponent(r.note.id) + '">' + esc(D(r.note.date) + ' · ' + (r.note.service || '') + ' · ' + r.note.provider + (r.note.duration_min ? ' · ' + r.note.duration_min + ' min' : '')) + '</a></div>' : '') +
         (r.state === 'aligned' ? '<label class="check-row" style="margin-top:8px"><input type="checkbox" data-change="bill-check" data-batch="' + esc(b.id) + '" data-line="' + esc(l.id) + '"' + (checked ? ' checked' : '') + (signed ? ' disabled' : '') + '> <span>I checked this line against the note</span></label>' : ''));
     });
     h += '</div>';
-    if (b.audit.flags.length) h += warn('<b>Flagged for correction:</b><br>' + b.audit.flags.map(function (f) { return esc(f.ts.slice(0, 10) + (f.line_id ? ' · line ' + f.line_id : '') + ': ' + f.reason); }).join('<br>'));
+    if (b.audit.flags.length) h += warn('<b>Flagged for correction:</b><br>' + b.audit.flags.map(function (f) { return esc(D(f.ts.slice(0, 10)) + (f.line_id ? ' · line ' + f.line_id : '') + ': ' + f.reason); }).join('<br>'));
     if (signed) h += info('<b>Signed off</b> ' + esc(b.audit.signoff.ts) + (persisted ? ' · saved in the Billing Audit log.' : ' · preview only, not saved.'));
     else {
       h += card('<b>Sign off</b><p class="muted">' + (b.blocker ? 'Not yet: ' + esc(plainBlocker(b.blocker)) + '.' : 'All lines align with notes and you checked each one.') + '</p>' +
         '<button type="button" class="btn" data-act="bill-sign" data-batch="' + esc(b.id) + '"' + (b.blocker ? ' disabled' : '') + '>Sign off this batch</button>');
       h += '<details class="card"><summary><b>Flag for correction</b></summary><div class="selects"><label for="flagLine">Line (optional)</label><select id="flagLine">' + opt('', 'Whole batch', true) +
-        b.lines.map(function (l) { return opt(l.id, l.date + ' · ' + l.provider, false); }).join('') + '</select><label for="flagReason">What needs correcting (required)</label><textarea id="flagReason" class="field" rows="2"></textarea></div>' +
+        b.lines.map(function (l) { return opt(l.id, D(l.date) + ' · ' + l.provider, false); }).join('') + '</select><label for="flagReason">What needs correcting (required)</label><textarea id="flagReason" class="field" rows="2"></textarea></div>' +
         '<button type="button" class="btn warn" data-act="bill-flag" data-batch="' + esc(b.id) + '" style="margin-top:8px">Flag for correction</button>' +
         (b.audit.flags.length ? '<label for="clearReason" class="muted" style="display:block;margin-top:12px">Resolved? Say how (required)</label><textarea id="clearReason" class="field" rows="2"></textarea><button type="button" class="btn secondary" data-act="bill-clear" data-batch="' + esc(b.id) + '">Clear flag</button>' : '') + '</details>';
     }
@@ -561,7 +583,7 @@
     return out.map(function (o) { if (!o) return ''; return o.txt + (o.man != null && week[o.k] > o.man + 5 ? ' ' + pill('Billed ' + M.fmtHours(week[o.k]) + ' that week, mandate ' + M.fmtHours(o.man), 'warn') : ''); });
   }
   // billing-core wording stays as is (it is the audited logic); the screen drops internal note IDs and '(s)'.
-  function plainReason(x, r) { x = String(x).replace(/^Student, date, provider, service, duration match/, 'Student, date, provider, service and duration match'); return r && r.note ? x.replace(/ match note N[0-9a-f]{6,}$/, ' match the note below') : x; }
+  function plainReason(x, r) { x = String(x).replace(/^Student, date, provider, service, duration match/, 'Student, date, provider, service and duration match').replace(/\b\d{4}-\d{2}-\d{2}\b/g, D); return r && r.note ? x.replace(/ match note N[0-9a-f]{6,}$/, ' match the note below') : x; }
   function plainBlocker(x) { return String(x || '').replace(/^(\d+) line\(s\)( do not| not)/, function (m, n, rest) { return n + (n === '1' ? ' line' : ' lines') + (n === '1' && rest === ' do not' ? ' does not' : rest); }); }
   function uniqList(a, k) { return a.map(function (x) { return x[k]; }).filter(function (x, i, arr) { return x && arr.indexOf(x) === i; }).join(', '); }
 
@@ -602,14 +624,14 @@
   function savedReports() {
     var h = '<div class="sec">Saved reports</div>';
     if (!S.P.reports.length) h += '<div class="list-empty">No saved reports.</div>';
-    S.P.reports.slice(0, 30).forEach(function (x) { h += '<a class="card row" href="#/report/' + encodeURIComponent(x.id) + '"><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc(String(x.created || '').slice(0, 10) + ' · ' + kindLabel(x.kind)) + '</small></div>' + pill(x.status, x.status === 'draft' ? 'warn' : '') + '<span class="chev"></span></a>'; });
+    S.P.reports.slice(0, 30).forEach(function (x) { h += '<a class="card row" href="#/report/' + encodeURIComponent(x.id) + '"><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc(D(String(x.created || '').slice(0, 10)) + ' · ' + kindLabel(x.kind)) + '</small></div>' + pill(x.status, x.status === 'draft' ? 'warn' : '') + '<span class="chev"></span></a>'; });
     if (S.P.reports.length > 30) h += '<p class="muted">Showing the newest 30 of ' + S.P.reports.length + '.</p>';
     return h;
   }
   ROUTES.report = function () {
     var r = S.P.reports.filter(function (x) { return x.id === S.params[0]; })[0];
     if (!r) return head('Report', '#/reports', 'Reports') + '<div class="list-empty">Report not found.</div>';
-    return head(r.title, '#/reports', 'Reports') + '<div class="print-area">' + card(pill(r.status, r.status === 'draft' ? 'warn' : '') + ' <span class="muted">' + esc(kindLabel(r.kind) + ' · created ' + r.created + (r.updated ? ' · updated ' + r.updated : '')) + '</span>' +
+    return head(r.title, '#/reports', 'Reports') + '<div class="print-area">' + card(pill(r.status, r.status === 'draft' ? 'warn' : '') + ' <span class="muted">' + esc(kindLabel(r.kind) + ' · created ' + D(String(r.created).slice(0, 10)) + (r.updated ? ' · updated ' + D(String(r.updated).slice(0, 10)) : '')) + '</span>' +
       '<textarea id="srBody" class="field draft" rows="16" aria-label="Report text">' + esc(r.body) + '</textarea><pre class="print-copy"></pre>') + '</div>' +
       '<div class="btns"><button type="button" class="btn secondary" data-act="sr" data-op="edit" data-id="' + esc(r.id) + '">Save edits</button>' +
       (r.status === 'draft' ? '<button type="button" class="btn" data-act="sr" data-op="done" data-id="' + esc(r.id) + '">Mark reviewed</button>' : '<button type="button" class="btn secondary" data-act="sr" data-op="reopen" data-id="' + esc(r.id) + '">Reopen</button>') + '</div>' +
@@ -620,24 +642,24 @@
   /* ---------- EMAIL & OPEN ITEMS ---------- */
   function itemRow(x) {
     var who = x.recipient && x.title.indexOf(x.recipient) >= 0 ? '' : (x.recipient || 'No recipient');
-    return '<a class="card row" href="#/item/' + encodeURIComponent(x.id) + '"><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc([who, x.student].filter(Boolean).join(' · ') + (x.created ? ' · ' + x.created.slice(0, 10) : '')).replace(/^ · /, '') + '</small></div><span class="chev"></span></a>';
+    return '<a class="card row" href="#/item/' + encodeURIComponent(x.id) + '"><div class="grow"><b>' + esc(x.title) + '</b><small>' + esc([who, x.student].filter(Boolean).join(' · ') + (x.created ? ' · ' + D(x.created.slice(0, 10)) : '')).replace(/^ · /, '') + '</small></div><span class="chev"></span></a>';
   }
   ROUTES.email = function () {
     var cid = S.params[0] || '', g = M.queueGroups(S.P), stu = cid ? M.student(S.P, cid) : null;
     var f = function (a) { return a.filter(function (x) { return !cid || x.case_id === cid; }); };
     var h = head(stu ? 'Open items · ' + stu.name : 'Email & Open Items', stu ? '#/student/' + encodeURIComponent(cid) : '#/', stu ? stu.name : 'Home');
-    h += '<p class="muted">Drafts and follow-ups from the cases. Nothing is sent from TTG Ops; approving marks a draft for Katya to send.</p>';
+    h += '<p class="muted">Drafts and follow-ups from the cases. Nothing is sent from TTG Ops; approving marks a draft for the assistant to send.</p>';
     h += '<div class="sec">Needs your review</div>';
     var mine = f(g.needsYou); if (!mine.length) h += '<div class="list-empty">Nothing waiting for you.</div>'; mine.forEach(function (x) { h += itemRow(x); });
     var today_ = S.P.todayItems.filter(function (x) { return !cid || x.case_id === cid; });
     if (today_.length) h += '<details class="card"><summary><b>Today\u2019s follow-ups (' + today_.length + ')</b></summary>' + today_.map(function (x) { return '<div class="muted" style="margin-top:6px">' + esc(x.trigger + ' · ' + (x.student || '') + ' · ' + x.recipient + (x.note ? ' · ' + x.note : '')) + '</div>'; }).join('') + '</details>';
-    [['With others', f(g.others)], ['Approved, waiting to be sent by Katya', f(g.approved)], ['Dismissed', f(g.dismissed)]].forEach(function (grp) {
+    [['With others', f(g.others)], ['Approved, waiting to be sent by the assistant', f(g.approved)], ['Dismissed', f(g.dismissed)]].forEach(function (grp) {
       if (grp[1].length) h += '<details class="card"><summary><b>' + esc(grp[0]) + ' (' + grp[1].length + ')</b></summary>' + grp[1].map(itemRow).join('') + '</details>';
     });
     var reqs = S.P.requests.filter(function (r) { return !cid || r.case_id === cid; });
-    h += '<div class="sec">Requests to Katya</div>';
-    reqs.slice().reverse().slice(0, 20).forEach(function (r) { h += card('<div class="row"><div class="grow">' + esc(r.text) + '<small>' + esc((r.student ? r.student + ' · ' : '') + r.ts.slice(0, 10)) + '</small></div>' + pill(r.status || 'new', r.status === 'done' ? '' : 'warn') + '</div>' + (r.reply ? '<div class="note-body muted">' + esc(r.reply) + '</div>' : '')); });
-    h += card('<textarea id="reqText" class="field" rows="2" placeholder="Ask Katya for something' + (stu ? ' about ' + esc(stu.name) : '') + '"></textarea><button type="button" class="btn secondary" data-act="req-add" data-case="' + esc(cid) + '">Add request</button>');
+    h += '<div class="sec">Requests to the assistant</div>';
+    reqs.slice().reverse().slice(0, 20).forEach(function (r) { h += card('<div class="row"><div class="grow">' + esc(r.text) + '<small>' + esc((r.student ? r.student + ' · ' : '') + D(r.ts.slice(0, 10))) + '</small></div>' + pill(r.status || 'new', r.status === 'done' ? '' : 'warn') + '</div>' + (r.reply ? '<div class="note-body muted">' + esc(r.reply) + '</div>' : '')); });
+    h += card('<textarea id="reqText" class="field" rows="2" placeholder="Ask the assistant for something' + (stu ? ' about ' + esc(stu.name) : '') + '"></textarea><button type="button" class="btn secondary" data-act="req-add" data-case="' + esc(cid) + '">Add request</button>');
     return h;
   };
   ROUTES.item = function () {
@@ -649,10 +671,10 @@
       ['Provider', x.providerKey ? '<a href="#/provider/' + esc(x.providerKey) + '">' + esc(x.recipient) + '</a>' : '', !!x.providerKey], ['Why', x.triggerName && x.triggerName !== x.trigger ? x.triggerName : x.trigger ? 'Follow-up rule ' + x.trigger + ' (no description on file)' : ''], ['Owner', x.owner]]));
     h += '<div class="selects"><label for="qSubject">Subject</label><input id="qSubject" class="field" value="' + esc(x.subject) + '"' + (draft ? '' : ' readonly') + '>' +
       '<label for="qMessage">Message (draft)</label><textarea id="qMessage" class="field" rows="8"' + (draft ? '' : ' readonly') + '>' + esc(x.message) + '</textarea></div>';
-    if (draft) h += '<div class="btns" style="margin-top:10px"><button type="button" class="btn secondary" data-act="q" data-op="edit" data-id="' + esc(x.id) + '">Save draft</button><button type="button" class="btn" data-act="q" data-op="approve" data-id="' + esc(x.id) + '">Approve for Katya</button></div>' +
+    if (draft) h += '<div class="btns" style="margin-top:10px"><button type="button" class="btn secondary" data-act="q" data-op="edit" data-id="' + esc(x.id) + '">Save draft</button><button type="button" class="btn" data-act="q" data-op="approve" data-id="' + esc(x.id) + '">Approve for the assistant</button></div>' +
       '<p><button type="button" class="btn ghost" data-act="q" data-op="dismiss" data-id="' + esc(x.id) + '">Dismiss</button></p>';
     else h += '<p><button type="button" class="btn secondary" data-act="q" data-op="reopen" data-id="' + esc(x.id) + '">Reopen as draft</button></p>';
-    h += '<p class="muted">Approving does not send anything. It marks the draft for Katya to send and logs it.</p>';
+    h += '<p class="muted">Approving does not send anything. It marks the draft for the assistant to send and logs it.</p>';
     return h;
   };
 
@@ -709,16 +731,25 @@
     'note-filter': function (el) { S.noteF[el.getAttribute('data-k')] = String(el.value || ''); render(); },
     'notes-by-provider': function (el) { S.noteF = { providerKey: el.getAttribute('data-key') }; },
     'case-note': function (el) { var t = v('caseNote').trim(); if (!t) return toast('Write a note first'); return run('addNote', { case_id: el.getAttribute('data-id'), text: t, type: 'note' }, 'Note saved' + saved()); },
+    'edit-pick': function (el) {
+      var s = M.student(S.P, el.getAttribute('data-id')), f = s && s.fields.filter(function (x) { return x.k === String(el.value || ''); })[0], n = $('#editNow');
+      if (n) n.textContent = nowText(f);
+    },
+    'az': function (el) {
+      var r = view.querySelector && view.querySelector('.lrow[data-letter="' + el.getAttribute('data-l') + '"]');
+      if (r && r.scrollIntoView) r.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    },
     'case-edit': function (el) {
-      var f = v('editField'); if (M.EDITABLE.indexOf(f) < 0) return toast('Pick a field');
+      var f = v('editField'), s = M.student(S.P, el.getAttribute('data-id'));
+      if (!M.isEditable(f) || !(s && s.fields.some(function (x) { return x.k === f; }))) return toast('Pick a field');
       return run('updateCase', { case_id: el.getAttribute('data-id'), field: f, value: v('editValue') }, 'Field saved' + saved());
     },
     'q': function (el) {
       var op = el.getAttribute('data-op'), d = { id: el.getAttribute('data-id'), op: op };
       if (op === 'edit' || op === 'approve') { d.subject = v('qSubject'); d.message = v('qMessage'); }
-      if (op === 'approve' && !confirm('Approve this draft for Katya to send? Nothing is sent from TTG Ops.')) return;
+      if (op === 'approve' && !confirm('Approve this draft for the assistant to send? Nothing is sent from TTG Ops.')) return;
       if (op === 'dismiss' && !confirm('Dismiss this draft?')) return;
-      return run('queueAction', d, { edit: 'Draft saved', approve: 'Approved for Katya', dismiss: 'Dismissed', reopen: 'Reopened' }[op] + saved());
+      return run('queueAction', d, { edit: 'Draft saved', approve: 'Approved for the assistant', dismiss: 'Dismissed', reopen: 'Reopened' }[op] + saved());
     },
     'req-add': function (el) { var t = v('reqText').trim(); if (!t) return toast('Write the request first'); return run('addRequest', { text: t, case_id: el.getAttribute('data-case') || '', kind: 'free text' }, 'Request added' + saved()); },
     'rep-opt': function (el) { S.rep[el.getAttribute('data-k')] = String(el.value || ''); },

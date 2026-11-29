@@ -1,0 +1,15 @@
+# GitHub Pages: publish only the app. These stay in the repo but are not served on the site (Roni, Nov 29).
+# No file uses front matter, so every served file is copied as is. No theme, so no extra files are added.
+theme: null
+exclude:
+  - docs
+  - tests
+  - showcase
+  - platform
+  - README.md
+  - package.json
+  - package-lock.json
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor
